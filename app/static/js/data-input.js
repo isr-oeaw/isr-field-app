@@ -3574,6 +3574,27 @@ function normalizeMultiPolygonCoordinatesLngLat(multiCoords) {
     return polys.length ? polys : null;
 }
 
+// Keep each polygon's exterior ring and holes together when combining areas.
+function appendMappingAreaPolygons(polygons, geometry) {
+    if (geometry.type === 'Polygon') {
+        polygons.push(geometry.coordinates);
+    } else if (geometry.type === 'MultiPolygon') {
+        for (var i = 0; i < geometry.coordinates.length; i++) {
+            polygons.push(geometry.coordinates[i]);
+        }
+    }
+}
+
+function geometryFromMappingAreaPolygons(polygons) {
+    if (polygons.length === 0) {
+        return null;
+    }
+    if (polygons.length === 1) {
+        return { type: 'Polygon', coordinates: polygons[0] };
+    }
+    return { type: 'MultiPolygon', coordinates: polygons };
+}
+
 function geometryFromGeojsonFragment(geom) {
     if (!geom || !geom.type) {
         return null;
@@ -3593,27 +3614,14 @@ function geometryFromGeojsonFragment(geom) {
         return { type: 'MultiPolygon', coordinates: mc };
     }
     if (geom.type === 'GeometryCollection' && geom.geometries) {
-        var collected = [];
+        var polygons = [];
         for (var i = 0; i < geom.geometries.length; i++) {
             var inner = geometryFromGeojsonFragment(geom.geometries[i]);
-            if (!inner) {
-                continue;
-            }
-            if (inner.type === 'Polygon') {
-                collected.push(inner.coordinates);
-            } else if (inner.type === 'MultiPolygon') {
-                for (var j = 0; j < inner.coordinates.length; j++) {
-                    collected.push(inner.coordinates[j]);
-                }
+            if (inner) {
+                appendMappingAreaPolygons(polygons, inner);
             }
         }
-        if (collected.length === 0) {
-            return null;
-        }
-        if (collected.length === 1) {
-            return { type: 'Polygon', coordinates: collected[0] };
-        }
-        return { type: 'MultiPolygon', coordinates: collected };
+        return geometryFromMappingAreaPolygons(polygons);
     }
     return null;
 }
@@ -3625,13 +3633,20 @@ function extractMappingAreaGeometryFromGeojson(root) {
     var nameHint = null;
 
     if (root.type === 'FeatureCollection' && root.features) {
+        var first = null;
+        var polygons = [];
         for (var fi = 0; fi < root.features.length; fi++) {
             var got = extractMappingAreaGeometryFromGeojson(root.features[fi]);
             if (got && got.geometry) {
-                return got;
+                first = first || got;
+                appendMappingAreaPolygons(polygons, got.geometry);
             }
         }
-        return null;
+        // Preserve the type of a single-part MultiPolygon and the original name hint.
+        if (polygons.length <= 1) {
+            return first;
+        }
+        return { geometry: geometryFromMappingAreaPolygons(polygons), nameHint: first.nameHint };
     }
 
     if (root.type === 'Feature' && root.geometry) {

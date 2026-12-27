@@ -182,7 +182,10 @@ class DatasetMappingAreaAccessTests(TestCase):
         self.assertTrue(data['success'])
         self.assertEqual(len(data['mapping_areas']), 1)
         self.assertEqual(data['mapping_areas'][0]['id'], self.mapping_area.id)
-        self.assertEqual(data['mapping_areas'][0]['geometry']['type'], 'Polygon')
+        # A single-part mapping area is also stored and returned as a MultiPolygon.
+        geom = data['mapping_areas'][0]['geometry']
+        self.assertEqual(geom['type'], 'MultiPolygon')
+        self.assertEqual(len(geom['coordinates']), 1)
 
     def test_collaborator_mapping_area_outlines_endpoint_returns_multipolygon(self):
         """Outlines API returns GeoJSON MultiPolygon when the area has multiple parts."""
